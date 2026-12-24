@@ -15,7 +15,7 @@ jobs:
   build:
     # The Intel Macs have a shorter queue than the default ones.
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Check that the phone can fetch the speech model
@@ -33,6 +33,8 @@ jobs:
           echo "83c35f4d5bdd286f0143e876bfdc964c94ed95dc33b36a1d80a7214e24871432  $from/ro_RO-mihai-medium.onnx" | shasum -a 256 -c
           cp -R "$from/ro_RO-mihai-medium.onnx" "$from/tokens.txt" "$from/espeak-ng-data" Resources/voice/
           cp recordings/talk-ro.wav recordings/talk-ru.wav Resources/audio/
+      - name: Add the translator
+        run: bash get-translator.sh Resources/translate
       - name: Build
         run: |
           xcodebuild -version
@@ -50,7 +52,20 @@ jobs:
           cp -R "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/BayanCheck.app" "$RUNNER_TEMP/out/Payload/"
           cd "$RUNNER_TEMP/out" && zip -qry BAYAN-Check.ipa Payload && ls -lh BAYAN-Check.ipa
           unzip -l BAYAN-Check.ipa | grep -E "voice/ro_RO|audio/talk|BayanCheck$"
+      - name: Run it on a simulated iPhone
+        timeout-minutes: 20
+        run: |
+          xcodebuild -project BayanCheck.xcodeproj -scheme BayanCheck -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/build" ARCHS=x86_64 \
+            CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/simulator.log" 2>&1 || { grep -E "error:" "$RUNNER_TEMP/simulator.log"; tail -30 "$RUNNER_TEMP/simulator.log"; exit 1; }
+          phone=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$phone" && xcrun simctl bootstatus "$phone" > /dev/null
+          xcrun simctl install "$phone" "$RUNNER_TEMP/build/Build/Products/Release-iphonesimulator/BayanCheck.app"
+          xcrun simctl launch --console-pty "$phone" app.bayan.check --self-test > "$RUNNER_TEMP/run.log" 2>&1 || true
+          grep "CHECK" "$RUNNER_TEMP/run.log" || tail -40 "$RUNNER_TEMP/run.log"
+          grep -q "CHECK The check finished" "$RUNNER_TEMP/run.log"
       - uses: actions/upload-artifact@v4
+        if: success() || failure()
         with:
           name: BAYAN-Check
           path: ${{ runner.temp }}/out/BAYAN-Check.ipa

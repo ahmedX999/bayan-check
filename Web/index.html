@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Translator</title>
+<script>
+  // The engine's script is written for a web worker. This page is never shown, so it runs here directly.
+  window.importScripts = (name) => {
+    const script = document.createElement('script');
+    script.src = name;
+    document.head.append(script);
+  };
+</script>
+<script src="translator-worker.js"></script>
+<script>
+  // Each model translates one way. Romanian and Russian meet through English.
+  const PAIRS = ['ro-en', 'en-ro', 'ru-en', 'en-ru'];
+  const engine = new BergamotTranslatorWorker();
+
+  async function file(name) {
+    const response = await fetch(name);
+    if (!response.ok) throw new Error(`${name} is missing`);
+    return response.arrayBuffer();
+  }
+
+  /** Loads the engine and every model, and returns how many bytes of memory they hold. */
+  async function start() {
+    await engine.initialize({ cacheSize: 0 });
+    for (const pair of PAIRS) {
+      const [from, to] = pair.split('-');
+      const name = from + to;
+      engine.loadTranslationModel({ from, to }, {
+        model: await file(`${pair}/model.${name}.intgemm.alphas.bin`),
+        shortlist: await file(`${pair}/lex.50.50.${name}.s2t.bin`),
+        vocabs: [await file(`${pair}/vocab.${name}.spm`)],
+        qualityModel: null,
+        config: {},
+      });
+    }
+    return Module.HEAP8.buffer.byteLength;
+  }
+
+  function translate(text, from, to) {
+    if (from === to) return text;
+    const models = from === 'en' || to === 'en' ? [{ from, to }] : [{ from, to: 'en' }, { from: 'en', to }];
+    const [answer] = engine.translate({ models, texts: [{ text, html: false, qualityScores: false }] });
+    // The models write Romanian with old cedilla letters; the correct ones have a comma below.
+    const comma = { ş: 'ș', Ş: 'Ș', ţ: 'ț', Ţ: 'Ț' };
+    return answer.target.text.trim().replace(/[şŞţŢ]/g, (letter) => (to === 'ro' ? comma[letter] : letter));
+  }
+</script>

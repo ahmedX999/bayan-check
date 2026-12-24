@@ -10,12 +10,14 @@ struct BayanCheckApp: App {
 
 struct CheckView: View {
   @StateObject private var check = Check()
+  @State private var target = Language.ro
+  @State private var aloud = true
 
   var body: some View {
     NavigationStack {
       List {
         Section {
-          Text("Runs BAYAN's own speech model and Romanian voice on this iPhone, and shows how much memory and time they take. The first run downloads about 670 MB, so use Wi-Fi.")
+          Text("Runs BAYAN's own speech model, translator and Romanian voice on this iPhone. Run the check first; after that you can talk. The first run downloads about 670 MB, so use Wi-Fi.")
             .font(.subheadline)
         }
         if let progress = check.progress {
@@ -28,8 +30,21 @@ struct CheckView: View {
         }
         Section {
           Button("Run the check") { check.run() }.disabled(check.busy)
-          Button("Record 6 seconds and read it back") { check.listen() }
-            .disabled(check.busy || !check.canListen)
+        }
+        Section {
+          Picker("Translate into", selection: $target) {
+            ForEach(Language.allCases) { Text($0.name).tag($0) }
+          }
+          Toggle("Say it aloud", isOn: $aloud)
+          if check.recording {
+            Button("Stop and translate") { check.stopTalking(into: target, aloud: aloud) }.bold()
+          } else {
+            Button("Start talking") { check.startTalking() }.disabled(check.busy || !check.canListen)
+          }
+        } header: {
+          Text("Talk")
+        } footer: {
+          Text(check.recording ? "Listening. Speak for up to 20 seconds." : "Speak any of the three languages. Nothing you say leaves this iPhone.")
         }
         if !check.lines.isEmpty {
           Section("Results") {
@@ -43,7 +58,9 @@ struct CheckView: View {
         }
       }
       .navigationTitle("BAYAN Check")
+      .background(TranslatorHost(translator: check.translator).frame(width: 1, height: 1).accessibilityHidden(true))
     }
+    .task { if CommandLine.arguments.contains("--self-test") { await check.selfTest() } }
     .onChange(of: check.busy) { _, busy in UIApplication.shared.isIdleTimerDisabled = busy }
   }
 }

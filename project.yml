@@ -20,6 +20,9 @@ targets:
       - path: Resources/audio
         type: folder
         buildPhase: resources
+      - path: Resources/translate
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: sherpa-onnx
         product: sherpa-onnx
@@ -27,10 +30,10 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: BAYAN Check
-        CFBundleShortVersionString: "0.1"
+        CFBundleShortVersionString: "0.2"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSMicrophoneUsageDescription: Records a few seconds so you can see how well BAYAN understands you. The recording stays on this phone.
+        NSMicrophoneUsageDescription: Records what you say so BAYAN can translate it. The recording stays on this phone and is deleted straight away.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.bayan.check

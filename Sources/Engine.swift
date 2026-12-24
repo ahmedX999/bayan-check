@@ -73,23 +73,33 @@ enum Sound {
     try await Task.sleep(nanoseconds: UInt64((Double(samples.count) / rate + 0.3) * 1_000_000_000))
     engine.stop()
   }
+}
 
-  static func record(seconds: Double) async throws -> [Float] {
+/// Records until told to stop, or for twenty seconds at most.
+@MainActor
+final class Recorder {
+  private var recorder: AVAudioRecorder?
+  private let url = FileManager.default.temporaryDirectory.appendingPathComponent("said.wav")
+
+  func start() async throws {
     guard await AVAudioApplication.requestRecordPermission() else {
       throw CheckError(message: "The microphone is not allowed. Allow it in Settings.")
     }
     let session = AVAudioSession.sharedInstance()
     try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
     try session.setActive(true)
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("said.wav")
-    defer { try? FileManager.default.removeItem(at: url) }
-    let recorder = try AVAudioRecorder(url: url, settings: [
+    let made = try AVAudioRecorder(url: url, settings: [
       AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
       AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
     ])
-    guard recorder.record() else { throw CheckError(message: "Recording did not start") }
-    try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-    recorder.stop()
-    return try read(url)
+    guard made.record(forDuration: 20) else { throw CheckError(message: "Recording did not start") }
+    recorder = made
+  }
+
+  func stop() throws -> [Float] {
+    recorder?.stop()
+    recorder = nil
+    defer { try? FileManager.default.removeItem(at: url) }
+    return try Sound.read(url)
   }
 }

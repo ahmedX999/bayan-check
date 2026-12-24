@@ -12,7 +12,12 @@ final class Check: ObservableObject {
   @Published private(set) var progress: Progress?
   @Published private(set) var busy = false
   @Published private(set) var canListen = false
+  @Published private(set) var recording = false
+  let translator = Translator()
+  private let recorder = Recorder()
+  private let speaker = Speaker()
   private var engine: Engine?
+  private var running: Task<Void, Never>?
   private static let stepKey = "step"
 
   init() {
@@ -40,13 +45,14 @@ final class Check: ObservableObject {
 
   func run() {
     begin()
+    speaker.stop()
     canListen = false
     engine = nil
     lines = [
       "\(Device.model), iOS \(UIDevice.current.systemVersion), \(Device.megabytes(ProcessInfo.processInfo.physicalMemory)) MB of memory",
       "Before: \(Device.memoryLine())",
     ]
-    Task {
+    running = Task {
       do {
         try await measure()
         finish(nil)
@@ -96,6 +102,21 @@ final class Check: ObservableObject {
     let (audio, speaking) = await timed { engine.say("Bună seara! Mă bucur că ați venit la noi.") }
     lines.append("Voice loaded in \(voiceLoading) ms, one sentence made in \(speaking) ms")
     lines.append("With everything loaded: \(Device.memoryLine())")
+
+    step("loading the translator")
+    let loadStart = Date()
+    try await translator.start()
+    lines.append("Translator loaded in \(Self.milliseconds(since: loadStart)) ms, holding \(translator.megabytes ?? 0) MB of its own")
+    for (text, from, to) in Self.samples {
+      step("translating \(from) to \(to)")
+      let start = Date()
+      let answer = try await translator.translate(text, from: from, to: to)
+      lines.append("\(from) to \(to), \(Self.milliseconds(since: start)) ms: \(answer)")
+    }
+    for language in Language.allCases {
+      lines.append("iPhone voice, \(language.name): \(Speaker.voice(language)?.name ?? "none")")
+    }
+    lines.append("With the translator: \(Device.memoryLine())")
     lines.append("Heat: \(heat())")
     step("playing the sentence")
     try await Sound.play(audio.samples, rate: audio.rate)
@@ -103,21 +124,64 @@ final class Check: ObservableObject {
     lines.append("The check finished.")
   }
 
-  func listen() {
-    guard let engine else { return }
+  private static let samples = [
+    ("Bună seara! Mă bucur că ați venit la noi.", "ro", "ru"),
+    ("Добрый вечер. Мы придем на ужин к семи.", "ru", "ro"),
+    ("Good evening. We are coming for dinner at seven.", "en", "ro"),
+    ("Would you like coffee or tea?", "en", "ru"),
+    ("Venim la cină la ora șapte.", "ro", "en"),
+    ("Можно мне стакан воды, пожалуйста?", "ru", "en"),
+  ]
+
+  private static func milliseconds(since start: Date) -> Int { Int(Date().timeIntervalSince(start) * 1000) }
+
+  func startTalking() {
     begin()
+    speaker.stop()
     Task {
       do {
-        progress = Progress(label: "Speak now, in Romanian, Russian or English", part: nil)
-        let sound = try await Sound.record(seconds: 6)
-        progress = Progress(label: "Reading", part: nil)
-        let (text, took) = await timed { engine.read(sound) }
-        lines.append("You said (\(took) ms): \(text.isEmpty ? "nothing was understood" : text)")
+        try await recorder.start()
+        recording = true
+      } catch {
+        finish(error)
+      }
+    }
+  }
+
+  /// Reads what was said, translates it and speaks it.
+  func stopTalking(into target: Language, aloud: Bool) {
+    guard recording, let engine else { return }
+    recording = false
+    Task {
+      do {
+        let start = Date()
+        let sound = try recorder.stop()
+        progress = Progress(label: "Translating", part: nil)
+        let (text, reading) = await timed { engine.read(sound).trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard !text.isEmpty else { throw CheckError(message: "nothing was understood") }
+        let source = Language.of(text)
+        lines.append("Said in \(source.name): \(text)")
+        if source == target {
+          lines.append("That is already \(target.name). Choose another language to translate into.")
+        } else {
+          let answer = try await translator.translate(text, from: source.rawValue, to: target.rawValue)
+          lines.append("In \(target.name): \(answer)")
+          lines.append("Read in \(reading) ms, translated \(Self.milliseconds(since: start)) ms after you stopped")
+          if aloud { speaker.say(answer, in: target) }
+        }
         finish(nil)
       } catch {
         finish(error)
       }
     }
+  }
+
+  /// Runs everything but the microphone and prints the results. Used by the build, on a simulated iPhone.
+  func selfTest() async {
+    run()
+    await running?.value
+    for line in lines { print("CHECK \(line)") }
+    exit(canListen ? 0 : 1)
   }
 
   private func heat() -> String {
