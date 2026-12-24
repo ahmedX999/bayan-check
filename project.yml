@@ -1,0 +1,39 @@
+# XcodeGen turns this into the Xcode project; the project file itself is not kept.
+name: BayanCheck
+options:
+  bundleIdPrefix: app.bayan
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  sherpa-onnx:
+    url: https://github.com/k2-fsa/sherpa-onnx
+    exactVersion: 1.13.8
+targets:
+  BayanCheck:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: Resources/voice
+        type: folder
+        buildPhase: resources
+      - path: Resources/audio
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: sherpa-onnx
+        product: sherpa-onnx
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: BAYAN Check
+        CFBundleShortVersionString: "0.1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Records a few seconds so you can see how well BAYAN understands you. The recording stays on this phone.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.bayan.check
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        OTHER_LDFLAGS: ["-lc++"]
