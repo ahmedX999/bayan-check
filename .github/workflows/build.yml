@@ -1,57 +1,27 @@
-# Builds the iPhone test app as an unsigned .ipa. iloader signs it with the person's own Apple ID.
-# Started by hand or by a change to the app.
-name: iPhone check app (Intel)
+name: Check the finished app
 on:
-  workflow_dispatch:
   push:
     branches: [intel-build]
-    paths-ignore: ['README.md']
 permissions:
   contents: read
-concurrency:
-  group: ios-check-intel
-  cancel-in-progress: true
+  actions: read
 jobs:
-  build:
-    runs-on: macos-26-intel
-    timeout-minutes: 25
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: Check that the phone can fetch the speech model
-        run: |
-          base=https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main
-          sum=$(curl -sfI "$base/encoder.int8.onnx" | tr -d '\r"' | awk 'tolower($1)=="x-linked-etag:"{print $2}')
-          echo "encoder $sum"
-          test "$sum" = 75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f
-          for f in decoder.int8.onnx joiner.int8.onnx tokens.txt; do curl -sfIL -o /dev/null "$base/$f"; done
-      - name: Add the Romanian voice and the test recordings
-        run: |
-          mkdir -p Resources/voice Resources/audio
-          curl -sfL https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-ro_RO-mihai-medium.tar.bz2 | tar -xj -C "$RUNNER_TEMP"
-          from="$RUNNER_TEMP/vits-piper-ro_RO-mihai-medium"
-          echo "83c35f4d5bdd286f0143e876bfdc964c94ed95dc33b36a1d80a7214e24871432  $from/ro_RO-mihai-medium.onnx" | shasum -a 256 -c
-          cp -R "$from/ro_RO-mihai-medium.onnx" "$from/tokens.txt" "$from/espeak-ng-data" Resources/voice/
-          cp recordings/talk-ro.wav recordings/talk-ru.wav Resources/audio/
-      - name: Build
-        run: |
-          xcodebuild -version
-          command -v xcodegen || brew install --quiet xcodegen
-          xcodegen generate
-          set -o pipefail
-          xcodebuild -project BayanCheck.xcodeproj -scheme BayanCheck -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee "$RUNNER_TEMP/build.log" \
-            | grep -E "error:|warning: .*Sources|BUILD" || true
-          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/build.log" || { tail -60 "$RUNNER_TEMP/build.log"; exit 1; }
-      - name: Pack
-        run: |
-          mkdir -p "$RUNNER_TEMP/out/Payload"
-          cp -R "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/BayanCheck.app" "$RUNNER_TEMP/out/Payload/"
-          cd "$RUNNER_TEMP/out" && zip -qry BAYAN-Check.ipa Payload && ls -lh BAYAN-Check.ipa
-          unzip -l BAYAN-Check.ipa | grep -E "voice/ro_RO|audio/talk|BayanCheck$"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: BAYAN-Check
-          path: ${{ runner.temp }}/out/BAYAN-Check.ipa
-          compression-level: 0
-          retention-days: 7
+          run-id: 51676012924
+          github-token: ${{ github.token }}
+      - shell: python3 -I {0}
+        run: |
+          import zipfile, plistlib, struct
+          i = zipfile.ZipFile('BAYAN-Check.ipa'); print('RESULT damaged:', i.testzip())
+          b = 'Payload/BayanCheck.app/'
+          p = plistlib.loads(i.read(b + 'Info.plist'))
+          for k in ('CFBundleIdentifier', 'CFBundleDisplayName', 'CFBundleShortVersionString', 'CFBundleVersion', 'MinimumOSVersion', 'DTPlatformName', 'NSMicrophoneUsageDescription', 'UISupportedInterfaceOrientations'): print('RESULT', k, p.get(k))
+          h = struct.unpack('<II', i.read(b + p['CFBundleExecutable'])[:8]); print('RESULT iPhone processor:', h == (0xfeedfacf, 0x0100000c))
+          n = i.namelist(); print('RESULT files', len(n), 'pronunciation', sum('espeak-ng-data' in x for x in n), 'frameworks', [x for x in n if x.endswith('.framework/')])
+          print('RESULT missing', [x for x in ('voice/tokens.txt', 'voice/ro_RO-mihai-medium.onnx', 'audio/talk-ro.wav', 'audio/talk-ru.wav', 'voice/espeak-ng-data/phontab', 'voice/espeak-ng-data/ro_dict') if b + x not in n])
