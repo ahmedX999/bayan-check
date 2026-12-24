@@ -1,19 +1,19 @@
 # Builds the iPhone test app as an unsigned .ipa. iloader signs it with the person's own Apple ID.
 # Started by hand or by a change to the app.
-name: iPhone check app
+name: iPhone check app (Intel)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [intel-build]
     paths-ignore: ['README.md']
 permissions:
   contents: read
 concurrency:
-  group: ios-check
+  group: ios-check-intel
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
