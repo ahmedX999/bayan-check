@@ -18,10 +18,14 @@ jobs:
       - shell: python3 -I {0}
         run: |
           import zipfile, plistlib, struct
-          i = zipfile.ZipFile('BAYAN-Check.ipa'); print('RESULT damaged:', i.testzip())
+          i = zipfile.ZipFile('BAYAN-Check.ipa')
           b = 'Payload/BayanCheck.app/'
-          p = plistlib.loads(i.read(b + 'Info.plist'))
-          for k in ('CFBundleIdentifier', 'CFBundleDisplayName', 'CFBundleShortVersionString', 'CFBundleVersion', 'MinimumOSVersion', 'DTPlatformName', 'NSMicrophoneUsageDescription', 'UISupportedInterfaceOrientations'): print('RESULT', k, p.get(k))
-          h = struct.unpack('<II', i.read(b + p['CFBundleExecutable'])[:8]); print('RESULT iPhone processor:', h == (0xfeedfacf, 0x0100000c))
-          n = i.namelist(); print('RESULT files', len(n), 'pronunciation', sum('espeak-ng-data' in x for x in n), 'frameworks', [x for x in n if x.endswith('.framework/')])
-          print('RESULT missing', [x for x in ('voice/tokens.txt', 'voice/ro_RO-mihai-medium.onnx', 'audio/talk-ro.wav', 'audio/talk-ru.wav', 'voice/espeak-ng-data/phontab', 'voice/espeak-ng-data/ro_dict') if b + x not in n])
+          n = i.namelist()
+          for name in ('SherpaOnnxC', 'onnxruntime'):
+              f = b + 'Frameworks/' + name + '.framework/'
+              print('RESULT', name, [(x[len(f):], i.getinfo(x).file_size) for x in n if x.startswith(f)][:14])
+              if f + 'Info.plist' in n:
+                  q = plistlib.loads(i.read(f + 'Info.plist')); print('RESULT plist', {k: q.get(k) for k in ('CFBundleExecutable', 'CFBundleIdentifier', 'CFBundlePackageType', 'MinimumOSVersion', 'CFBundleVersion', 'CFBundleShortVersionString', 'CFBundleSupportedPlatforms')})
+              if f + name in n:
+                  d = i.read(f + name)[:16]; print('RESULT head', d[:8], struct.unpack('<IIII', d) if len(d) == 16 else '')
+          e = i.read(b + 'BayanCheck'); print('RESULT app size', len(e), 'loads', sorted({m for m in (b'@rpath/onnxruntime', b'@rpath/SherpaOnnxC') if m in e}))
